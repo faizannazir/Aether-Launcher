@@ -106,6 +106,7 @@ class CameraCapsuleService : NotificationListenerService() {
         }
         val window = capsule ?: CameraCapsuleWindow(this).also { capsule = it }
         attachedState.value = window.attach()
+        window.updateOptions(current)
         renderBestCandidate(window)
     }
 
@@ -124,8 +125,7 @@ class CameraCapsuleService : NotificationListenerService() {
         val ranking = Ranking()
         if (!rankingMap.getRanking(notification.key, ranking) || !ranking.matchesInterruptionFilter()) return
 
-        val notificationObject = notification.notification
-        val activity = activityType(notificationObject)
+        val activity = activityType(notification.notification)
         val isLiveActivity = activity != null
         val suppressedPeek = NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK or
             NotificationManager.Policy.SUPPRESSED_EFFECT_SCREEN_ON
@@ -150,18 +150,14 @@ class CameraCapsuleService : NotificationListenerService() {
         refreshWindow()
     }
 
-    private fun activityType(notification: Notification): String? {
-        return when (notification.category) {
+    private fun activityType(notification: Notification): String? =
+        when (notification.category) {
             Notification.CATEGORY_CALL -> "CALL"
             Notification.CATEGORY_ALARM -> "TIMER"
             Notification.CATEGORY_TRANSPORT -> "MUSIC"
             Notification.CATEGORY_PROGRESS -> "DOWNLOAD"
-            else -> {
-                val ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0
-                if (ongoing) "LIVE" else null
-            }
+            else -> if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) "LIVE" else null
         }
-    }
 
     private fun activityPriority(type: String): Int = when (type) {
         "CALL" -> 100
@@ -204,7 +200,9 @@ class CameraCapsuleService : NotificationListenerService() {
             ?: ""
         val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val value = extras.getInt(Notification.EXTRA_PROGRESS, -1)
-        val progress = if (max > 0 && value >= 0) (value * 100 / max).coerceIn(0, 100) else null
+        val progress = if (max > 0 && value >= 0) {
+            (value.toLong() * 100L / max.toLong()).toInt().coerceIn(0, 100)
+        } else null
         val ongoing = candidate.activity != "ALERT" &&
             sbn.notification.flags and Notification.FLAG_ONGOING_EVENT != 0
 
