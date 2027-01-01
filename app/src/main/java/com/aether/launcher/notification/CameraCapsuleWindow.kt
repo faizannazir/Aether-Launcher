@@ -17,6 +17,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import com.aether.launcher.MainActivity
 import com.aether.launcher.data.model.LauncherOptions
@@ -41,8 +42,8 @@ internal class CameraCapsuleWindow(private val context: Context) {
     }
     private val icon = ImageView(context)
     private val label = TextView(context).apply {
-        setTextColor(Color.WHITE)
-        textSize = 10f
+        setTextColor(Color.LTGRAY)
+        textSize = 9f
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
@@ -51,6 +52,18 @@ internal class CameraCapsuleWindow(private val context: Context) {
         textSize = 13f
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val detail = TextView(context).apply {
+        setTextColor(Color.argb(205, 230, 232, 238))
+        textSize = 10f
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100
+        progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(55, 255, 255, 255))
+        visibility = View.GONE
     }
     private val params = WindowManager.LayoutParams(
         dp(92), dp(36), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -74,6 +87,7 @@ internal class CameraCapsuleWindow(private val context: Context) {
     private var animation: ValueAnimator? = null
     private var action: PendingIntent? = null
     private var expanded = false
+    private var persistent = false
     private val collapseTask = Runnable { collapse() }
 
     init {
@@ -81,6 +95,10 @@ internal class CameraCapsuleWindow(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             addView(label)
             addView(title)
+            addView(detail)
+            addView(progress, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(3)
+            ).apply { topMargin = dp(4) })
         }
         content.addView(icon, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) })
         content.addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -103,8 +121,8 @@ internal class CameraCapsuleWindow(private val context: Context) {
         root.setOnClickListener {
             val pending = action
             if (pending != null) {
-                try { pending.send() } catch (_: PendingIntent.CanceledException) { /* The source app withdrew the action. */ }
-                collapse()
+                try { pending.send() } catch (_: PendingIntent.CanceledException) { /* Source app withdrew the action. */ }
+                if (!persistent) collapse()
             } else {
                 context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -143,28 +161,50 @@ internal class CameraCapsuleWindow(private val context: Context) {
         if (!value.capsuleShowTitles) title.text = ""
     }
 
-    fun showNotification(packageName: String, notificationTitle: String, pendingIntent: PendingIntent?) {
+    fun showActivity(
+        packageName: String,
+        appLabel: String,
+        activityLabel: String,
+        title: String,
+        detail: String,
+        progress: Int?,
+        pendingIntent: PendingIntent?,
+        persistent: Boolean
+    ) {
         action = pendingIntent
-        val application = try { context.packageManager.getApplicationInfo(packageName, 0) } catch (_: android.content.pm.PackageManager.NameNotFoundException) { return }
-        label.text = context.packageManager.getApplicationLabel(application)
-        title.text = notificationTitle
-        icon.setImageDrawable(context.packageManager.getApplicationIcon(application))
+        this.persistent = persistent
+        val application = try {
+            context.packageManager.getApplicationInfo(packageName, 0)
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
+        icon.setImageDrawable(application?.let { context.packageManager.getApplicationIcon(it) })
+        label.text = "$activityLabel · $appLabel"
+        this.title.text = title.ifBlank { appLabel }
+        this.detail.text = detail
+        this.detail.visibility = if (detail.isBlank()) View.GONE else View.VISIBLE
+        this.progress.visibility = if (progress != null) View.VISIBLE else View.GONE
+        if (progress != null) this.progress.progress = progress
         content.visibility = View.VISIBLE
-        root.contentDescription = "Notification from ${label.text}"
+        root.contentDescription = "$activityLabel from $appLabel"
         expanded = true
         updateOptions(options)
-        animateTo(minOf(dp(218), screenWidth - dp(24)), idleHeight + dp(54))
+        animateTo(minOf(dp(292), screenWidth - dp(24)), idleHeight + dp(66))
         handler.removeCallbacks(collapseTask)
-        handler.postDelayed(collapseTask, 6000)
+        if (!persistent) handler.postDelayed(collapseTask, 6000)
     }
 
     fun collapse() {
         handler.removeCallbacks(collapseTask)
         action = null
+        persistent = false
         expanded = false
         content.visibility = View.GONE
         label.text = ""
         title.text = ""
+        detail.text = ""
+        detail.visibility = View.GONE
+        progress.visibility = View.GONE
         icon.setImageDrawable(null)
         root.contentDescription = "Camera capsule"
         updateOptions(options)
@@ -205,6 +245,7 @@ internal class CameraCapsuleWindow(private val context: Context) {
         action = null
         label.text = ""
         title.text = ""
+        detail.text = ""
         icon.setImageDrawable(null)
     }
 }
